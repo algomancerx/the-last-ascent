@@ -75,7 +75,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	elif event is InputEventScreenDrag:
 		if event.index == _move_touch_id:
-			var dx := event.position.x - _move_origin.x
+			var dx: float = event.position.x - _move_origin.x
 			if absf(dx) > DRAG_DEADZONE:
 				move_axis = clampf(dx / 84.0, -1.0, 1.0)
 			else:
