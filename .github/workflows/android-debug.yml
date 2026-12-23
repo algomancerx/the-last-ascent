@@ -63,7 +63,7 @@ jobs:
 
       - name: Create export_presets.cfg for Android Debug
         run: |
-          cat << 'EOF' > export_presets.cfg
+          cat << EOF > export_presets.cfg
           [preset.0]
           name="Android"
           platform="Android"
@@ -94,6 +94,7 @@ jobs:
           EOF
 
       - name: Export Android Debug APK
+        shell: bash
         run: |
           mkdir -p build
           set -o pipefail
