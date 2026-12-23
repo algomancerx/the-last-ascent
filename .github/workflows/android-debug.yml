@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   export-android-debug:
     runs-on: ubuntu-latest
@@ -41,6 +44,9 @@ jobs:
           [resource]
           export/android/java_sdk_path = "${JAVA_PATH}"
           export/android/android_sdk_path = "${ANDROID_HOME:-/usr/lib/android-sdk}"
+          export/android/debug_keystore = "${{ github.workspace }}/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
           EOF
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore debug.keystore -storepass android \
@@ -73,7 +79,7 @@ jobs:
           package/unique_name="com.thelastascent.game"
           package/name="The Last Ascent"
           xr_features/xr_mode=0
-          keystore/debug="debug.keystore"
+          keystore/debug="${{ github.workspace }}/debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
           EOF
