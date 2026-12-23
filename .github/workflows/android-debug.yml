@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   export-android-debug:
@@ -32,34 +32,47 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot/imported
-          key: godot43-import-${{ hashFiles('**/*.png', '**/*.ogg', '**/*.wav', '**/*.gdshader', '**/*.import') }}
-          restore-keys: godot43-import-
+          key: godot43-etc2-import-${{ hashFiles('project.godot', '**/*.png', '**/*.ogg', '**/*.wav', '**/*.gdshader', '**/*.import') }}
+          restore-keys: godot43-etc2-import-
 
       - name: Headless asset import
         run: |
           timeout 300 godot --headless --verbose --path . --import
 
-      - name: Configure Java SDK & Debug Keystore
+      - name: Configure Java SDK, Android SDK & Debug Keystore
+        shell: bash
         run: |
-          mkdir -p ~/.config/godot
-          rm -f "$PWD/debug.keystore"
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "JAVA_HOME=${JAVA_HOME}"
+          echo "SDK_DIR=${SDK_DIR}"
+          test -x "${SDK_DIR}/platform-tools/adb"
+          ls -1 "${SDK_DIR}"/build-tools/*/apksigner | head -n 1
+          test -s "${HOME}/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+
+          mkdir -p "${HOME}/.config/godot"
+          rm -f "${PWD}/debug.keystore"
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore "$PWD/debug.keystore" -storepass android \
-            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
-          cat << EOF > ~/.config/godot/editor_settings-4.3.tres
+            -keystore "${PWD}/debug.keystore" -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999
+
+          cat << EOF > "${HOME}/.config/godot/editor_settings-4.3.tres"
           [gd_resource type="EditorSettings" format=3]
+
           [resource]
           export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/android_sdk_path = "${ANDROID_HOME}"
-          export/android/debug_keystore = "$PWD/debug.keystore"
+          export/android/android_sdk_path = "${SDK_DIR}"
+          export/android/debug_keystore = "${PWD}/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
 
       - name: Create export_presets.cfg for Android Debug
+        shell: bash
         run: |
-          cat << EOF > export_presets.cfg
+          cat << 'EOF' > export_presets.cfg
           [preset.0]
+
           name="Android"
           platform="Android"
           runnable=true
@@ -75,21 +88,25 @@ jobs:
           encrypt_directory=false
 
           [preset.0.options]
+
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
           architectures/arm64-v8a=true
           architectures/armeabi-v7a=false
+          version/code=1
+          version/name="0.2.0"
           package/unique_name="com.thelastascent.game"
           package/name="The Last Ascent"
           xr_features/xr_mode=0
-          keystore/debug="$PWD/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
           EOF
 
       - name: Export Android Debug APK
         shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
           set -o pipefail
@@ -102,3 +119,11 @@ jobs:
         with:
           name: the-last-ascent-debug-apk
           path: build/the-last-ascent-debug.apk
+
+      - name: Upload Build Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: build-error.log
+          if-no-files-found: ignore
