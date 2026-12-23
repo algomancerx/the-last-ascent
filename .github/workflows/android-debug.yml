@@ -8,6 +8,8 @@ on:
 jobs:
   export-android-debug:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     container:
       image: barichello/godot-ci:4.3
     steps:
@@ -79,9 +81,22 @@ jobs:
       - name: Export Android Debug APK
         run: |
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" build/the-last-ascent-debug.apk
+          set -o pipefail
+          godot --headless --verbose --path . --export-debug "Android" build/the-last-ascent-debug.apk 2>&1 | tee build-error.log
           test -s build/the-last-ascent-debug.apk
           ls -lh build/the-last-ascent-debug.apk
+
+      - name: Push failure log to ci-logs branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan ci-logs
+          git reset --hard
+          cp build-error.log . 2>/dev/null || true
+          git add -f build-error.log
+          git commit -m "ci: failure log for ${{ github.sha }}"
+          git push -f origin ci-logs
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
