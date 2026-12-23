@@ -43,17 +43,16 @@ jobs:
 
       - name: Configure Java SDK & Debug Keystore
         run: |
-          JAVA_PATH="${JAVA_HOME}"
-          KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
+          JAVA_PATH=$(dirname $(dirname $(readlink -f $(command -v java))))
           ANDROID_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
           if [ ! -d "$ANDROID_PATH" ]; then
             ADB_BIN=$(find /usr /opt -name "adb" -type f 2>/dev/null | head -n 1 || true)
             [ -n "$ADB_BIN" ] && ANDROID_PATH=$(dirname $(dirname "$ADB_BIN"))
           fi
-          echo "Using JAVA_PATH=$JAVA_PATH ANDROID_PATH=$ANDROID_PATH KEYTOOL=$KEYTOOL_BIN"
+          echo "Using JAVA_PATH=$JAVA_PATH ANDROID_PATH=$ANDROID_PATH"
           mkdir -p ~/.config/godot
           rm -f "${{ github.workspace }}/debug.keystore"
-          "$KEYTOOL_BIN" -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore "${{ github.workspace }}/debug.keystore" -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
           cat << EOF > ~/.config/godot/editor_settings-4.3.tres
