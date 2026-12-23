@@ -40,7 +40,7 @@ jobs:
           JAVA_PATH="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
           ANDROID_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
           if [ ! -d "$ANDROID_PATH" ]; then
-            ADB_BIN=$(find / -name "adb" -type f 2>/dev/null | head -n 1)
+            ADB_BIN=$(find /usr /opt -name "adb" -type f 2>/dev/null | head -n 1 || true)
             [ -n "$ADB_BIN" ] && ANDROID_PATH=$(dirname $(dirname "$ADB_BIN"))
           fi
           echo "Using JAVA_PATH=$JAVA_PATH ANDROID_PATH=$ANDROID_PATH"
