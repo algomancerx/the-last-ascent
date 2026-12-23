@@ -185,11 +185,24 @@ func _build_playable_terrain() -> void:
 	]
 
 	for seg in segments:
-		_add_stone_slab(seg[0], seg[1], seg[2], 380.0, cap_tex, false)
+		_add_stone_slab(seg[0], seg[1], seg[2], 1200.0, cap_tex, false)
 
 	# Beat 3 Optional Upper Haste Path: ONE-WAY COLLISION so lower shrine path beneath is 100% unobstructed!
 	_add_stone_slab(5480.0, 5630.0, 750.0, 34.0, cap_tex, true)
 	_add_stone_slab(5640.0, 6940.0, 692.0, 34.0, cap_tex, true)
+
+	var bedrock := Polygon2D.new()
+	bedrock.polygon = PackedVector2Array([
+		Vector2(-1200.0, 900.0),
+		Vector2(WORLD_WIDTH + 1600.0, 900.0),
+		Vector2(WORLD_WIDTH + 1600.0, 2600.0),
+		Vector2(-1200.0, 2600.0),
+	])
+	bedrock.color = Color(0.068, 0.050, 0.084, 1.0)
+	bedrock.z_index = -5
+	bedrock.light_mask = 2
+	bedrock.material = _unshaded_mat
+	add_child(bedrock)
 
 	_add_invisible_wall(80.0, 0.0, 1100.0)
 	_add_invisible_wall(11340.0, 0.0, 1100.0)
@@ -392,6 +405,8 @@ func _build_characters() -> void:
 	_dog = PariahDog.new()
 	_dog.position = Vector2(880, GROUND_BASE_Y)
 	_dog.target_player = _player
+	_player.jump_started.connect(_dog.on_player_jump)
+	_player.kneel_changed.connect(_dog.on_player_kneel)
 	_dog.state = PariahDog.AIState.TITLE_SIT
 	_dog.z_index = 3
 	add_child(_dog)

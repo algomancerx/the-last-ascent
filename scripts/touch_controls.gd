@@ -19,7 +19,8 @@ var _action_origin: Vector2 = Vector2.ZERO
 
 var _thumb_ring: Control
 var _interact_ring: Control
-const DRAG_DEADZONE := 18.0
+const DRAG_DEADZONE: float = 10.0
+const DRAG_MAX_RADIUS: float = 72.0
 const LEFT_ZONE_RATIO := 0.52
 
 
@@ -76,11 +77,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == _move_touch_id:
 			var dx: float = event.position.x - _move_origin.x
-			if absf(dx) > DRAG_DEADZONE:
-				move_axis = clampf(dx / 84.0, -1.0, 1.0)
+			var adx: float = absf(dx)
+			if adx > DRAG_DEADZONE:
+				var norm: float = clampf((adx - DRAG_DEADZONE) / (DRAG_MAX_RADIUS - DRAG_DEADZONE), 0.0, 1.0)
+				move_axis = signf(dx) * norm
 			else:
 				move_axis = 0.0
-			_update_ring(true, _move_origin, Vector2(clampf(dx, -64.0, 64.0), 0.0))
+			# Floating anchor follows if thumb drags past radius for instant turnaround
+			if adx > DRAG_MAX_RADIUS:
+				_move_origin.x = event.position.x - signf(dx) * DRAG_MAX_RADIUS
+			_update_ring(true, _move_origin, Vector2(clampf(event.position.x - _move_origin.x, -60.0, 60.0), 0.0))
 		elif event.index == _action_touch_id:
 			if _action_origin.y - event.position.y > 42.0:
 				_action_touch_id = -1
