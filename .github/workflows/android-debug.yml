@@ -95,14 +95,15 @@ jobs:
       - name: Push failure log to ci-logs branch
         if: failure()
         run: |
+          cp build-error.log /tmp/build-error.log
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout --orphan ci-logs
           git reset --hard
-          cp build-error.log . 2>/dev/null || true
+          cp /tmp/build-error.log ./build-error.log
           git add -f build-error.log
           git commit -m "ci: failure log for ${{ github.sha }}"
-          git push -f origin ci-logs
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-logs
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
