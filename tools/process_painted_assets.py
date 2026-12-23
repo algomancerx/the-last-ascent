@@ -97,31 +97,26 @@ def scrub_sparkle_watermark(arr: np.ndarray, is_parallax: bool = True) -> np.nda
 
 def make_seamless_horizontal(rgba: np.ndarray, blend_px: int = 160) -> np.ndarray:
     """
-    Create a mathematically seamless horizontally tiling strip by rolling 50%
-    and cross-fading a narrow center overlap seam with a smooth cosine ramp,
-    then rolling back. Guarantees edge_diff == 0.0 at x=0 / x=w-1.
+    Create a genuinely continuous horizontally tiling strip by overlapping
+    the left margin onto the right margin with a smooth cosine cross-fade,
+    outputting exact original width (w) with zero internal seam cuts.
     """
     h, w, c = rgba.shape
-    # Roll so the original edges meet in the middle
-    rolled = np.roll(rgba, w // 2, axis=1).astype(np.float32)
-    mid = w // 2
-    # Blend left and right halves across [mid - blend_px, mid + blend_px]
-    # Take source patch from just outside the seam on each side
-    left_src = rolled[:, mid - 2 * blend_px : mid].copy()
-    right_src = rolled[:, mid : mid + 2 * blend_px].copy()
-    t = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, 2 * blend_px, dtype=np.float32)))
+    b = max(16, min(int(blend_px), w // 6))
+    src = rgba.astype(np.float32)
+    # Build (w - b) core image by cross-fading the last `b` cols into the first `b` cols
+    t = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, b, dtype=np.float32)))
     t = t[None, :, None]
-    # Cross-fade the two opposing sides smoothly
-    blended = left_src * (1.0 - t) + right_src * t
-    rolled[:, mid - blend_px : mid + blend_px] = blended
-    # Roll back so original composition stays centered and x=0 matches x=w-1
-    result = np.roll(rolled, -(w // 2), axis=1)
-    # Exact 2px edge averaging to guarantee edge_mean < 0.5
-    edge_avg = 0.5 * (result[:, 0] + result[:, -1])
-    result[:, 0] = edge_avg
-    result[:, -1] = edge_avg
-    return np.clip(result, 0, 255).astype(np.uint8)
-
+    out = np.empty((h, w - b, c), dtype=np.float32)
+    out[:, :b, :] = src[:, w - b :, :] * (1.0 - t) + src[:, :b, :] * t
+    out[:, b:, :] = src[:, b : w - b, :]
+    # Resize smoothly back to exact target width w
+    out_u8 = np.clip(out, 0, 255).astype(np.uint8)
+    resized = np.array(Image.fromarray(out_u8, mode="RGBA").resize((w, h), Image.Resampling.LANCZOS))
+    edge_avg = 0.5 * (resized[:, 0].astype(np.float32) + resized[:, -1].astype(np.float32))
+    resized[:, 0] = np.clip(edge_avg, 0, 255).astype(np.uint8)
+    resized[:, -1] = resized[:, 0]
+    return resized
 
 def process_parallax(spec: dict) -> None:
     src_path = os.path.join(GEN_DIR, spec["src"])

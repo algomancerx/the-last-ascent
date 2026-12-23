@@ -142,19 +142,20 @@ func _build_parallax_layers() -> void:
 	b_sp.material = _unshaded_mat
 	mid_p.add_child(b_sp)
 
-	# L4_FORE: Pre-blurred overhanging banyan vines sweeping across foreground (1.28x, UNSHADED)
+	# L4_FORE: Seamless painted overhanging banyan frame sweeping across foreground (1.26x, UNSHADED)
 	var fg_p := Parallax2D.new()
-	fg_p.scroll_scale = Vector2(1.28, 1.06)
-	fg_p.repeat_size = Vector2(1600, 0)
-	fg_p.repeat_times = 3
+	fg_p.scroll_scale = Vector2(1.26, 0.14)
+	fg_p.repeat_size = Vector2(2048, 0)
+	fg_p.repeat_times = 4
+	fg_p.follow_viewport = true
 	fg_p.z_index = 20
 	add_child(fg_p)
 
 	var fg_sp := Sprite2D.new()
-	fg_sp.texture = load("res://assets/sprites/ch1_hastinapura/env_fg_vines_blur.png") as Texture2D
+	fg_sp.texture = load("res://assets/sprites/ch2_lauhitya/fg_banyan_frame.png") as Texture2D
 	fg_sp.centered = false
-	fg_sp.position = Vector2(0, -10)
-	fg_sp.modulate = Color(1, 1, 1, 0.78)
+	fg_sp.position = Vector2(0, -16)
+	fg_sp.modulate = Color(0.95, 0.86, 0.82, 0.62)
 	fg_sp.light_mask = 2
 	fg_sp.material = _unshaded_mat
 	fg_p.add_child(fg_sp)

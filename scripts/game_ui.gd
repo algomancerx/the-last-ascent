@@ -130,6 +130,9 @@ func _make_minimal_button(text_str: String, font_sz: int = 28) -> Button:
 	btn.add_theme_color_override("font_color", Color(0.96, 0.90, 0.83, 0.92))
 	btn.add_theme_color_override("font_hover_color", Color(0.95, 0.72, 0.30, 1.0))
 	btn.add_theme_color_override("font_pressed_color", Color(0.85, 0.31, 0.16, 1.0))
+	btn.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 0.78))
+	btn.add_theme_constant_override("shadow_offset_x", 0)
+	btn.add_theme_constant_override("shadow_offset_y", 2)
 	btn.custom_minimum_size = Vector2(280, 52)
 	btn.pressed.connect(func(): AudioManager.play_sfx("ui_tick", -6.0, 0.96, 1.04))
 	return btn
@@ -615,6 +618,17 @@ func show_title() -> void:
 	_complete_panel.visible = false
 	_epilogue_panel.visible = false
 	_continue_btn.visible = DharmaState.has_save
+
+
+func fade_out_title_for_gameplay(duration: float = 0.65) -> void:
+	if not _title_panel:
+		return
+	var tw := create_tween()
+	tw.tween_property(_title_panel, "modulate:a", 0.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func():
+		hide_title_for_gameplay()
+		_title_panel.modulate.a = 1.0
+	)
 
 
 func hide_title_for_gameplay() -> void:
