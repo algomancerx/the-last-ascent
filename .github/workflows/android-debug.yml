@@ -37,9 +37,12 @@ jobs:
 
       - name: Configure Java SDK & Debug Keystore
         run: |
-          JAVA_BIN=$(which java 2>/dev/null || find /usr /opt -name "java" -type f 2>/dev/null | head -n 1 || true)
+          if ! command -v java >/dev/null 2>&1; then
+            apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless
+          fi
+          JAVA_BIN=$(command -v java)
           JAVA_PATH="${JAVA_HOME:-$(dirname $(dirname $(readlink -f "$JAVA_BIN")))}"
-          KEYTOOL_BIN=$(which keytool 2>/dev/null || echo "${JAVA_PATH}/bin/keytool")
+          KEYTOOL_BIN=$(command -v keytool || echo "${JAVA_PATH}/bin/keytool")
           ANDROID_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
           if [ ! -d "$ANDROID_PATH" ]; then
             ADB_BIN=$(find /usr /opt -name "adb" -type f 2>/dev/null | head -n 1 || true)
