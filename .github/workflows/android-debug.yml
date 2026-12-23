@@ -47,16 +47,16 @@ jobs:
           JAVA_PATH="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
           ANDROID_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
           mkdir -p ~/.config/godot
-          rm -f "${{ github.workspace }}/debug.keystore"
+          rm -f "$PWD/debug.keystore"
           "${JAVA_PATH}/bin/keytool" -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore "${{ github.workspace }}/debug.keystore" -storepass android \
+            -keystore "$PWD/debug.keystore" -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
           cat << EOF > ~/.config/godot/editor_settings-4.3.tres
           [gd_resource type="EditorSettings" format=3]
           [resource]
           export/android/java_sdk_path = "${JAVA_PATH}"
           export/android/android_sdk_path = "${ANDROID_PATH}"
-          export/android/debug_keystore = "${{ github.workspace }}/debug.keystore"
+          export/android/debug_keystore = "$PWD/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
@@ -88,7 +88,7 @@ jobs:
           package/unique_name="com.thelastascent.game"
           package/name="The Last Ascent"
           xr_features/xr_mode=0
-          keystore/debug="${{ github.workspace }}/debug.keystore"
+          keystore/debug="$PWD/debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
           EOF
