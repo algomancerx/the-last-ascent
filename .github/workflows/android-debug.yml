@@ -19,6 +19,17 @@ jobs:
           mkdir -p ~/.local/share/godot/export_templates
           mv /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ 2>/dev/null || true
 
+      - name: Cache Godot imported assets
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot43-import-${{ hashFiles('**/*.png', '**/*.ogg', '**/*.wav', '**/*.gdshader', '**/*.import') }}
+          restore-keys: godot43-import-
+
+      - name: Headless asset import
+        run: |
+          timeout 300 godot --headless --verbose --path . --import
+
       - name: Create export_presets.cfg for Android Debug
         run: |
           cat << 'EOF' > export_presets.cfg
@@ -30,7 +41,7 @@ jobs:
           custom_features=""
           export_filter="all_resources"
           include_filter=""
-          exclude_filter=""
+          exclude_filter="*.md, .github/*, tools/*, patches/*"
           export_path="build/the-last-ascent-debug.apk"
           encryption_include_filters=""
           encryption_exclude_filters=""
@@ -45,12 +56,15 @@ jobs:
           architectures/armeabi-v7a=false
           package/unique_name="com.thelastascent.game"
           package/name="The Last Ascent"
+          xr_features/xr_mode=0
           EOF
 
       - name: Export Android Debug APK
         run: |
           mkdir -p build
-          godot --headless --verbose --export-debug "Android" build/the-last-ascent-debug.apk
+          godot --headless --verbose --path . --export-debug "Android" build/the-last-ascent-debug.apk
+          test -s build/the-last-ascent-debug.apk
+          ls -lh build/the-last-ascent-debug.apk
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
