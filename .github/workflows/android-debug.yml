@@ -38,19 +38,25 @@ jobs:
       - name: Configure Java SDK & Debug Keystore
         run: |
           JAVA_PATH="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
+          ANDROID_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
+          if [ ! -d "$ANDROID_PATH" ]; then
+            ADB_BIN=$(find / -name "adb" -type f 2>/dev/null | head -n 1)
+            [ -n "$ADB_BIN" ] && ANDROID_PATH=$(dirname $(dirname "$ADB_BIN"))
+          fi
+          echo "Using JAVA_PATH=$JAVA_PATH ANDROID_PATH=$ANDROID_PATH"
           mkdir -p ~/.config/godot
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore "${{ github.workspace }}/debug.keystore" -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
           cat << EOF > ~/.config/godot/editor_settings-4.3.tres
           [gd_resource type="EditorSettings" format=3]
           [resource]
           export/android/java_sdk_path = "${JAVA_PATH}"
-          export/android/android_sdk_path = "${ANDROID_HOME:-/usr/lib/android-sdk}"
+          export/android/android_sdk_path = "${ANDROID_PATH}"
           export/android/debug_keystore = "${{ github.workspace }}/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore debug.keystore -storepass android \
-            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
 
       - name: Create export_presets.cfg for Android Debug
         run: |
