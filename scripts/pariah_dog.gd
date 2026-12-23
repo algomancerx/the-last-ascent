@@ -90,7 +90,16 @@ var _head_pivot: Node2D
 var _head_sprite: Sprite2D
 var _ear_f: Sprite2D
 var _ear_b: Sprite2D
+var _contact_shadow: Sprite2D
+var _pet_glow_timer: float = 0.0
 var _tail_line: Line2D
+var _breath_particles: CPUParticles2D
+var _char_atmo_mat: ShaderMaterial
+var _biome_body_col: Color = BODY_COLOR
+var _biome_back_col: Color = BODY_BACK_COLOR
+var _biome_rim_col: Color = RIM_COLOR
+var _golden_paws_enabled: bool = false
+var _brazier_huddle: bool = false
 
 # Verlet sickle tail points
 var _tail_pts: PackedVector2Array = PackedVector2Array()
@@ -143,6 +152,10 @@ func _build_visual_rig() -> void:
 	_rig_root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_rig_root)
 
+	if ResourceLoader.exists("res://shaders/char_atmosphere.gdshader"):
+		_char_atmo_mat = ShaderMaterial.new()
+		_char_atmo_mat.shader = load("res://shaders/char_atmosphere.gdshader")
+
 	# Far-side legs (LF, LH when facing right) drawn behind trunk
 	_limbs_back = _DogLimbLayer.new(self, true)
 	_limbs_back.z_index = 0
@@ -158,6 +171,8 @@ func _build_visual_rig() -> void:
 	_pelvis_sprite.scale = Vector2(0.56, 0.56)
 	_pelvis_sprite.offset = Vector2(-4, -2)
 	_pelvis_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_pelvis_sprite.material = _char_atmo_mat
 	_pelvis_pivot.add_child(_pelvis_sprite)
 
 	# Chest / Thorax segment (independent spine pitch!)
@@ -170,6 +185,8 @@ func _build_visual_rig() -> void:
 	_chest_sprite.scale = Vector2(0.56, 0.56)
 	_chest_sprite.offset = Vector2(6, -6)
 	_chest_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_chest_sprite.material = _char_atmo_mat
 	_chest_pivot.add_child(_chest_sprite)
 
 	# Head pivot (wedge-shaped Indie skull)
@@ -191,6 +208,8 @@ func _build_visual_rig() -> void:
 	_head_sprite.offset = Vector2(22, -6)
 	_head_sprite.z_index = 3
 	_head_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_head_sprite.material = _char_atmo_mat
 	_head_pivot.add_child(_head_sprite)
 
 	_ear_f = Sprite2D.new()
@@ -198,7 +217,27 @@ func _build_visual_rig() -> void:
 	_ear_f.scale = Vector2(0.48, 0.48)
 	_ear_f.offset = Vector2(0, -19)
 	_ear_f.z_index = 4
+	if _char_atmo_mat:
+		_ear_f.material = _char_atmo_mat
+		_ear_b.material = _char_atmo_mat
 	_head_pivot.add_child(_ear_f)
+
+	_breath_particles = CPUParticles2D.new()
+	_breath_particles.emitting = false
+	_breath_particles.amount = 5
+	_breath_particles.lifetime = 0.95
+	_breath_particles.position = Vector2(26.0, -4.0)
+	_breath_particles.direction = Vector2(1.0, -0.3)
+	_breath_particles.spread = 20.0
+	_breath_particles.gravity = Vector2(0.0, -12.0)
+	_breath_particles.initial_velocity_min = 10.0
+	_breath_particles.initial_velocity_max = 22.0
+	_breath_particles.scale_amount_min = 0.06
+	_breath_particles.scale_amount_max = 0.16
+	_breath_particles.color = Color(0.88, 0.94, 1.0, 0.25)
+	if ResourceLoader.exists("res://assets/sprites/fx/fx_snow_puff.png"):
+		_breath_particles.texture = load("res://assets/sprites/fx/fx_snow_puff.png")
+	_head_pivot.add_child(_breath_particles)
 
 	# Near-side legs (RF, RH when facing right) drawn over trunk
 	_limbs_front = _DogLimbLayer.new(self, false)
@@ -323,9 +362,13 @@ func _physics_process(delta: float) -> void:
 					facing = target_player.facing
 					if _player_idle_timer > 3.2:
 						mode = AIState.IDLE_SIT
-				if abs_dist > 640.0:
+				if abs_dist > 960.0:
 					global_position = target_player.global_position + Vector2(follow_offset_x, -20.0)
 					velocity = Vector2.ZERO
+					var ta := _get_tail_anchor_world()
+					for ti in range(_tail_pts.size()):
+						_tail_pts[ti] = ta + Vector2(-facing * ti * 4.0, -ti * 2.0)
+						_tail_prev[ti] = _tail_pts[ti]
 
 			AIState.IDLE_SIT:
 				desired_vx = 0.0
@@ -409,6 +452,75 @@ func _physics_process(delta: float) -> void:
 	_limbs_front.queue_redraw()
 
 
+func trigger_pet_bond() -> void:
+	_wag_energy = 1.0
+	_curl_mood = 1.15
+	_pet_glow_timer = 1.4
+	if is_on_floor():
+		velocity.y = -210.0
+	AudioManager.play_sfx("dog_bark_soft", -10.5, 1.02, 1.12)
+	SettingsManager.trigger_haptic(18)
+
+
+func set_biome_atmosphere(rim_col: Color, haze_col: Color, haze_amt: float = 0.12) -> void:
+	_biome_rim_col = rim_col
+	_biome_body_col = BODY_COLOR.lerp(haze_col, clampf(haze_amt, 0.0, 0.35))
+	_biome_back_col = BODY_BACK_COLOR.lerp(haze_col, clampf(haze_amt * 1.1, 0.0, 0.38))
+	if _tail_line:
+		_tail_line.default_color = _biome_body_col
+	if _char_atmo_mat:
+		_char_atmo_mat.set_shader_parameter("rim_color", rim_col)
+		_char_atmo_mat.set_shader_parameter("haze_color", haze_col)
+		_char_atmo_mat.set_shader_parameter("haze_amount", clampf(haze_amt, 0.0, 0.38))
+
+
+func set_cold_breath(enabled: bool) -> void:
+	if _breath_particles:
+		_breath_particles.emitting = enabled
+
+
+func set_golden_paws(enabled: bool) -> void:
+	_golden_paws_enabled = enabled
+
+
+func set_brazier_huddle(active: bool) -> void:
+	_brazier_huddle = active
+	if active and is_on_floor() and absf(velocity.x) < 12.0:
+		_wag_energy = maxf(_wag_energy, 0.45)
+
+
+func _spawn_golden_paw_ripple() -> void:
+	if not get_parent() or not ResourceLoader.exists("res://assets/sprites/ch6_svarga/fx_radial_glow_256.png"):
+		return
+	var rip := Sprite2D.new()
+	rip.texture = load("res://assets/sprites/ch6_svarga/fx_radial_glow_256.png")
+	rip.global_position = global_position + Vector2(facing * 10.0, 2.0)
+	rip.scale = Vector2(0.14, 0.045)
+	rip.modulate = Color(1.0, 0.90, 0.62, 0.58)
+	rip.z_index = 2
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	rip.material = mat
+	get_parent().add_child(rip)
+	var tw := rip.create_tween().set_parallel(true)
+	tw.tween_property(rip, "scale", Vector2(0.42, 0.11), 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rip, "modulate:a", 0.0, 0.72)
+	tw.chain().tween_callback(rip.queue_free)
+
+
+func _sample_dog_ground_y(local_x: float) -> float:
+	var space := get_world_2d().direct_space_state
+	var origin: Vector2 = global_position + Vector2(local_x, -26.0)
+	var dest: Vector2 = origin + Vector2(0.0, 48.0)
+	var q := PhysicsRayQueryParameters2D.create(origin, dest, 1)
+	q.exclude = [get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return 0.0
+	return clampf(hit.position.y - global_position.y, -16.0, 18.0)
+
+
 func _leg_swing_offset(phase: float, duty: float, stride: float, step_h: float) -> Vector2:
 	var p: float = fposmod(phase, 1.0)
 	if p < duty:
@@ -454,7 +566,10 @@ func _update_gait_and_ik(
 		var paw_step: int = int(floor(_gait_phase * (4.0 if trot_t < 0.5 else 2.0)))
 		if paw_step != _last_paw_step:
 			_last_paw_step = paw_step
-			AudioManager.play_dog_paw()
+			var d_atten := 1.0 - clampf((absf(global_position.x - target_player.global_position.x) if target_player else 0.0) / 720.0, 0.0, 0.85)
+			AudioManager.play_dog_paw(d_atten)
+			if _golden_paws_enabled:
+				_spawn_golden_paw_ripple()
 
 	# Split spine bob & gallop flexion/extension!
 	var gallop_flex: float = sin(_gait_phase * TAU) * gallop_t
@@ -489,6 +604,9 @@ func _update_gait_and_ik(
 	_pelvis_sprite.flip_h = flip
 	_head_sprite.flip_h = flip
 	_head_sprite.offset = Vector2(facing * 22.0, -6.0)
+	if _breath_particles:
+		_breath_particles.position = Vector2(facing * 26.0, -4.0)
+		_breath_particles.direction = Vector2(facing * 0.9, -0.35)
 	_ear_f.flip_h = flip
 	_ear_b.flip_h = flip
 
@@ -503,8 +621,8 @@ func _update_gait_and_ik(
 		head_target_a = -facing * 0.32
 	elif look_world != Vector2.ZERO:
 		var rel: Vector2 = look_world - _head_pivot.global_position
-		var a: float = clampf(rel.angle() * (1.0 if facing > 0.0 else -1.0), -0.42, 0.36)
-		head_target_a = a * facing * 0.35
+		var local_angle: float = Vector2(maxf(absf(rel.x), 12.0), rel.y).angle()
+		head_target_a = clampf(local_angle, -0.42, 0.36) * facing * 0.42
 	head_target_a -= chest_rot * 0.72
 	_head_pivot.rotation = _head_angle_spring.step(head_target_a, delta)
 
@@ -540,16 +658,29 @@ func _update_gait_and_ik(
 	_hip_lh = _pelvis_pos + Vector2(-facing * 6.0, 4.0)
 	_hip_rh = _pelvis_pos + Vector2(-facing * 2.0, 5.0)
 
-	_paw_lf = Vector2(_sh_lf.x + off_lf.x * facing + facing * 1.0, off_lf.y)
-	_paw_rf = Vector2(_sh_rf.x + off_rf.x * facing + facing * 3.0, off_rf.y)
+	var fg_y := _sample_dog_ground_y(facing * 18.0)
+	var bg_y := _sample_dog_ground_y(-facing * 18.0)
+	if not is_on_floor():
+		# Distinct airborne leap pose (forepaws reach forward, hindpaws tuck back)
+		_paw_lf = Vector2(_sh_lf.x + facing * 16.0, -12.0)
+		_paw_rf = Vector2(_sh_rf.x + facing * 22.0, -8.0)
+		_paw_lh = Vector2(_hip_lh.x - facing * 14.0, -10.0)
+		_paw_rh = Vector2(_hip_rh.x - facing * 10.0, -14.0)
+	else:
+		_paw_lf = Vector2(_sh_lf.x + off_lf.x * facing + facing * 1.0, off_lf.y + fg_y)
+		_paw_rf = Vector2(_sh_rf.x + off_rf.x * facing + facing * 3.0, off_rf.y + fg_y)
+		if want_whimper and sin(_time * 4.2) > 0.35:
+			_paw_rf += Vector2(facing * 14.0, -14.0 - sin(_time * 12.0) * 5.0)
+		_paw_lh = Vector2(_hip_lh.x + off_lh.x * facing - facing * 4.0, off_lh.y + bg_y).lerp(Vector2(_pelvis_pos.x + facing * 18.0, -2.0 + bg_y), sit_w)
+		_paw_rh = Vector2(_hip_rh.x + off_rh.x * facing - facing * 1.0, off_rh.y + bg_y).lerp(Vector2(_pelvis_pos.x + facing * 22.0, -2.0 + bg_y), sit_w)
 
-	# Pawing animation on blocked Fallen Lintel!
-	if want_whimper and sin(_time * 4.2) > 0.35:
-		_paw_rf += Vector2(facing * 14.0, -14.0 - sin(_time * 12.0) * 5.0)
-
-	# Sit fold overrides hindpaws forward under tucked pelvis
-	_paw_lh = Vector2(_hip_lh.x + off_lh.x * facing - facing * 4.0, off_lh.y).lerp(Vector2(_pelvis_pos.x + facing * 18.0, -2.0), sit_w)
-	_paw_rh = Vector2(_hip_rh.x + off_rh.x * facing - facing * 1.0, off_rh.y).lerp(Vector2(_pelvis_pos.x + facing * 22.0, -2.0), sit_w)
+	if _contact_shadow:
+		var mid_g := (fg_y + bg_y) * 0.5
+		var sf := clampf(1.0 - maxf(0.0, mid_g) / 140.0, 0.0, 1.0)
+		_contact_shadow.visible = sf > 0.08
+		_contact_shadow.position = Vector2(0.0, mid_g + 2.0)
+		_contact_shadow.scale = Vector2(lerpf(0.24, 0.56, sf), lerpf(0.20, 0.42, sf))
+		_contact_shadow.modulate.a = sf * 0.68
 
 	# Forelimb elbow bends BACKWARD (+facing in Godot +Y down)
 	_ik_lf = RigMath.solve_two_bone_ik(_sh_lf, _paw_lf, FORE_L1, FORE_L2, facing)
@@ -607,7 +738,7 @@ class _DogLimbLayer extends Node2D:
 	func _draw() -> void:
 		if not dog or dog._ik_lf.is_empty():
 			return
-		var col: Color = BODY_BACK_COLOR if draw_back else BODY_COLOR
+		var col: Color = dog._biome_back_col if draw_back else dog._biome_body_col
 
 		# Forelimb (shoulder -> elbow [BACK] -> wrist/paw)
 		var sh: Vector2 = dog._sh_lf if draw_back else dog._sh_rf
@@ -629,5 +760,5 @@ class _DogLimbLayer extends Node2D:
 		draw_colored_polygon(RigMath.build_capsule_points(paw, paw + Vector2(dog.facing * 5.2, 0.0), 2.5, 2.0, 6), col)
 
 		if not draw_back:
-			draw_line(sh + Vector2(dog.facing * 3.0, 0), f_ik.mid + Vector2(dog.facing * 2.2, 0), RIM_COLOR, 1.1, true)
-			draw_line(hip + Vector2(dog.facing * 4.0, 0), h_ik.mid + Vector2(dog.facing * 3.0, 0), RIM_COLOR, 1.1, true)
+			draw_line(sh + Vector2(dog.facing * 3.0, 0), f_ik.mid + Vector2(dog.facing * 2.2, 0), dog._biome_rim_col, 1.1, true)
+			draw_line(hip + Vector2(dog.facing * 4.0, 0), h_ik.mid + Vector2(dog.facing * 3.0, 0), dog._biome_rim_col, 1.1, true)

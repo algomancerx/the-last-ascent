@@ -10,6 +10,10 @@ uniform float sun_radius : hint_range(0.05, 0.8) = 0.38;
 uniform float dharma_warmth : hint_range(-1.0, 1.0) = 0.0;
 uniform float progress_x : hint_range(0.0, 1.0) = 0.0;
 
+float hash_d(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
 void fragment() {
 	float y = UV.y;
 	vec3 col;
@@ -21,8 +25,9 @@ void fragment() {
 		col = mix(sky_horizon, sky_gold, smoothstep(0.74, 1.0, y));
 	}
 
-	// Subtle twilight sun halo that gently warms or cools near the Eastern Gate
-	vec2 aspect_diff = (UV - sun_pos) * vec2(1.77, 1.0);
+	// Dynamic viewport aspect keeps twilight sun halo circular on 20:9 phones and 4:3 tablets
+	float aspect = clamp(SCREEN_PIXEL_SIZE.y / max(SCREEN_PIXEL_SIZE.x, 0.00001), 1.0, 2.8);
+	vec2 aspect_diff = (UV - sun_pos) * vec2(aspect, 1.0);
 	float d = length(aspect_diff);
 	float halo = smoothstep(sun_radius, 0.0, d);
 	vec3 warm_shift = mix(vec3(0.72, 0.56, 0.52), vec3(1.0, 0.82, 0.54), clamp(dharma_warmth * 0.5 + 0.5, 0.0, 1.0));
@@ -32,5 +37,7 @@ void fragment() {
 	float east_haze = smoothstep(0.55, 1.0, y) * progress_x * (0.24 + 0.12 * max(0.0, dharma_warmth));
 	col = mix(col, warm_shift, clamp(east_haze, 0.0, 0.55));
 
+	// Anti-banding dither for mobile 8-bit displays
+	col += (hash_d(FRAGCOORD.xy) - 0.5) * 0.004;
 	COLOR = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

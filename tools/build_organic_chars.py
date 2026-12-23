@@ -61,17 +61,17 @@ def shade_silhouette(mask_ss, base_rgb, top_rim_rgb, rim_strength=0.65, grad_str
     alpha = arr[..., 3] / 255.0
     h, w = alpha.shape
 
-    # Soft directional inner gradient (top-right warm light -> bottom-left deep indigo)
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    lx = (xx / max(w - 1, 1)) * 0.65 + (1.0 - yy / max(h - 1, 1)) * 0.55
-    lx = np.clip(lx, 0.0, 1.0)
+    # Left-right symmetric top-down ambient gradient so flip_h never breaks sun lighting
+    # (directional left/right lighting is handled honestly by _normal.png + PointLight2D)
+    yy, _xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ly = np.clip(1.0 - yy / max(h - 1, 1), 0.0, 1.0)
 
-    r = base_rgb[0] + (top_rim_rgb[0] - base_rgb[0]) * lx * grad_strength
-    g = base_rgb[1] + (top_rim_rgb[1] - base_rgb[1]) * lx * grad_strength
-    b = base_rgb[2] + (top_rim_rgb[2] - base_rgb[2]) * lx * grad_strength
+    r = base_rgb[0] + (top_rim_rgb[0] - base_rgb[0]) * ly * (grad_strength * 0.72)
+    g = base_rgb[1] + (top_rim_rgb[1] - base_rgb[1]) * ly * (grad_strength * 0.72)
+    b = base_rgb[2] + (top_rim_rgb[2] - base_rgb[2]) * ly * (grad_strength * 0.72)
 
-    # Subtle edge rim light facing upper-right twilight sun
-    shift_alpha = np.roll(np.roll(alpha, shift=int(2.8 * SS), axis=0), shift=-int(2.2 * SS), axis=1)
+    # Symmetric top-edge sky rim only (zero horizontal bias)
+    shift_alpha = np.roll(alpha, shift=int(2.6 * SS), axis=0)
     rim = np.clip(alpha - shift_alpha, 0.0, 1.0)
     rim = np.array(Image.fromarray((rim * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=1.2 * SS)), dtype=np.float32) / 255.0
     rim *= rim_strength * alpha

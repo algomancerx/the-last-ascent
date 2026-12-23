@@ -242,7 +242,8 @@ func _add_stone_slab(x0: float, x1: float, top_y: float, height: float, cap_tex:
 		var sp := Sprite2D.new()
 		sp.texture = cap_tex
 		sp.region_enabled = true
-		sp.region_rect = Rect2(0, 0, slice_w, minf(height + 16.0, 192.0))
+		var uv_off := float(int(absf(body.position.x + cursor) * 1.37) % 512)
+		sp.region_rect = Rect2(uv_off, 0, slice_w, minf(height + 16.0, 192.0))
 		sp.centered = false
 		sp.position = Vector2(-width * 0.5 + cursor, -height * 0.5 - 18.0)
 		sp.light_mask = 1
@@ -410,6 +411,8 @@ func _build_characters() -> void:
 	_dog.state = PariahDog.AIState.TITLE_SIT
 	_dog.z_index = 3
 	add_child(_dog)
+	_player.set_biome_atmosphere(Color(0.96, 0.66, 0.38, 0.56), Color(0.18, 0.10, 0.14, 1.0), 0.12)
+	_dog.set_biome_atmosphere(Color(0.96, 0.66, 0.38, 0.52), Color(0.18, 0.10, 0.14, 1.0), 0.12)
 
 	_camera.follow_target = _player
 
@@ -466,8 +469,20 @@ func _build_ui_and_controls() -> void:
 	add_child(_touch)
 
 	_ui = GameUI.new()
+	_ui.set_active_chapter(1)
 	_ui.begin_pressed.connect(_on_begin_fresh)
 	_ui.continue_pressed.connect(_on_continue_saved)
+	_ui.chapter_selected.connect(func(ch: int):
+		if ch == 1:
+			_on_begin_fresh()
+		else:
+			DharmaState.set_chapter(ch, false)
+			get_tree().change_scene_to_file(ChapterBase.CHAPTER_SCENES[ch])
+	)
+	_ui.next_chapter_pressed.connect(func():
+		DharmaState.set_chapter(2, false)
+		get_tree().change_scene_to_file(ChapterBase.CHAPTER_SCENES[2])
+	)
 	_ui.restart_pressed.connect(_on_restart_chapter)
 	_ui.return_to_title_pressed.connect(_on_return_to_title)
 	add_child(_ui)
@@ -480,6 +495,9 @@ func _on_begin_fresh() -> void:
 
 
 func _on_continue_saved() -> void:
+	if DharmaState.current_chapter > 1:
+		get_tree().change_scene_to_file(ChapterBase.CHAPTER_SCENES[clampi(DharmaState.current_chapter, 1, 6)])
+		return
 	_reset_world_state(DharmaState.checkpoint_x)
 	_start_zero_cut_transition()
 
@@ -552,13 +570,15 @@ func _start_zero_cut_transition() -> void:
 	_camera.transition_to_gameplay(2.1)
 
 	get_tree().create_timer(0.75).timeout.connect(func():
-		if _dog.state == PariahDog.AIState.TITLE_SIT:
+		if is_instance_valid(_dog) and _dog.state == PariahDog.AIState.TITLE_SIT:
 			_dog.command_scout_to(1080.0, false)
 	)
 	get_tree().create_timer(1.5).timeout.connect(func():
 		_in_gameplay = true
-		_player.input_locked = false
-		_touch.enabled = true
+		if is_instance_valid(_player):
+			_player.input_locked = false
+		if is_instance_valid(_touch):
+			_touch.enabled = true
 	)
 
 
@@ -584,6 +604,7 @@ func _process(delta: float) -> void:
 		return
 
 	_player.touch_move_x = _touch.move_axis
+	_player.touch_jump_held = _touch.jump_held
 
 	if Input.is_action_just_pressed("interact"):
 		_attempt_interact()

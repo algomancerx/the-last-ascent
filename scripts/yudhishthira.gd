@@ -3,6 +3,8 @@ extends CharacterBody2D
 
 signal jump_started
 signal kneel_changed(is_kneeling: bool)
+signal footstep_planted(world_pos: Vector2, surface: String)
+signal landed_impact(impact: float)
 
 # Tuned movement & jump parameters (derived from pixels & seconds)
 const WALK_SPEED: float = 225.0
@@ -10,16 +12,16 @@ const GROUND_ACCEL: float = 880.0
 const GROUND_DECEL: float = 760.0
 const TURN_ACCEL: float = 1520.0
 const AIR_ACCEL: float = 480.0
-const JUMP_HEIGHT: float = 128.0
-const TIME_TO_APEX: float = 0.42
+const JUMP_HEIGHT: float = 142.0
+const TIME_TO_APEX: float = 0.43
 const BASE_GRAVITY: float = (2.0 * JUMP_HEIGHT) / (TIME_TO_APEX * TIME_TO_APEX)
 const JUMP_VELOCITY: float = -(2.0 * JUMP_HEIGHT) / TIME_TO_APEX
-const RELEASE_GRAVITY_MULT: float = 3.0
+const RELEASE_GRAVITY_MULT: float = 2.0
 const APEX_GRAVITY_MULT: float = 0.50
 const APEX_SPEED_THRESHOLD: float = 115.0
 const FALL_GRAVITY_MULT: float = 1.28
-const COYOTE_TIME: float = 0.10
-const JUMP_BUFFER: float = 0.10
+const COYOTE_TIME: float = 0.13
+const JUMP_BUFFER: float = 0.13
 
 # Limb lengths (proportional, dignified royal silhouette ~150px tall)
 const THIGH_LEN: float = 33.0
@@ -65,6 +67,8 @@ var crown_visible: bool = true:
 			_crown_sprite.visible = v
 
 var touch_move_axis: float = 0.0
+var touch_jump_held: bool = false
+var _jump_elapsed: float = 0.0
 
 var _coyote_left: float = -1.0
 var _jump_buffer_left: float = -1.0
@@ -104,6 +108,13 @@ var _head_pivot: Node2D
 var _head_sprite: Sprite2D
 var _crown_sprite: Sprite2D
 var _dust_particles: CPUParticles2D
+var _contact_shadow: Sprite2D
+var _dhoti_hem_poly: Polygon2D
+var _breath_particles: CPUParticles2D
+var _char_atmo_mat: ShaderMaterial
+var _biome_body_col: Color = BODY_COLOR
+var _biome_back_col: Color = BODY_BACK_COLOR
+var _biome_rim_col: Color = RIM_COLOR
 
 # Solved IK joints in rig-local space (used by _limbs_drawer)
 var _ik_leg_f: Dictionary = {}
@@ -158,6 +169,10 @@ func _build_visual_rig() -> void:
 	var unshaded := CanvasItemMaterial.new()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 
+	if ResourceLoader.exists("res://shaders/char_atmosphere.gdshader"):
+		_char_atmo_mat = ShaderMaterial.new()
+		_char_atmo_mat.shader = load("res://shaders/char_atmosphere.gdshader")
+
 	# Limb drawer renders back legs/arms, then body sprites draw over, or we split back/front!
 	var back_limbs := _LimbLayer.new(self, true)
 	back_limbs.z_index = 0
@@ -170,7 +185,15 @@ func _build_visual_rig() -> void:
 	_dhoti_sprite.offset = Vector2(0, 32)
 	_dhoti_sprite.z_index = 1
 	_dhoti_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_dhoti_sprite.material = _char_atmo_mat
 	_rig_root.add_child(_dhoti_sprite)
+
+	# Dynamic flowing cloth dhoti hem responding to stride, jump, and wind
+	_dhoti_hem_poly = Polygon2D.new()
+	_dhoti_hem_poly.z_index = 1
+	_dhoti_hem_poly.color = _biome_body_col
+	_rig_root.add_child(_dhoti_hem_poly)
 
 	# Torso pivot at hip joint
 	_torso_pivot = Node2D.new()
@@ -182,6 +205,8 @@ func _build_visual_rig() -> void:
 	_torso_sprite.scale = Vector2(0.76, 0.78)
 	_torso_sprite.offset = Vector2(0, -40)
 	_torso_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_torso_sprite.material = _char_atmo_mat
 	_torso_pivot.add_child(_torso_sprite)
 
 	# Saffron shoulder drape (Uttariya) — unshaded warm focal accent
@@ -204,7 +229,26 @@ func _build_visual_rig() -> void:
 	_head_sprite.scale = Vector2(0.66, 0.66)
 	_head_sprite.offset = Vector2(-4, -30)
 	_head_sprite.light_mask = 1
+	if _char_atmo_mat:
+		_head_sprite.material = _char_atmo_mat
 	_head_pivot.add_child(_head_sprite)
+
+	_breath_particles = CPUParticles2D.new()
+	_breath_particles.emitting = false
+	_breath_particles.amount = 6
+	_breath_particles.lifetime = 1.15
+	_breath_particles.position = Vector2(14.0, -24.0)
+	_breath_particles.direction = Vector2(1.0, -0.35)
+	_breath_particles.spread = 22.0
+	_breath_particles.gravity = Vector2(0.0, -14.0)
+	_breath_particles.initial_velocity_min = 12.0
+	_breath_particles.initial_velocity_max = 26.0
+	_breath_particles.scale_amount_min = 0.08
+	_breath_particles.scale_amount_max = 0.22
+	_breath_particles.color = Color(0.88, 0.94, 1.0, 0.28)
+	if ResourceLoader.exists("res://assets/sprites/fx/fx_snow_puff.png"):
+		_breath_particles.texture = load("res://assets/sprites/fx/fx_snow_puff.png")
+	_head_pivot.add_child(_breath_particles)
 
 	_crown_sprite = Sprite2D.new()
 	_crown_sprite.texture = load("res://assets/sprites/props/prop_crown_gold.png") as Texture2D
@@ -242,6 +286,14 @@ func _build_verlet_shawl() -> void:
 
 
 func _build_dust_particles() -> void:
+	_contact_shadow = Sprite2D.new()
+	_contact_shadow.z_index = -6
+	if ResourceLoader.exists("res://assets/sprites/fx/fx_shadow_ellipse.png"):
+		_contact_shadow.texture = load("res://assets/sprites/fx/fx_shadow_ellipse.png")
+	_contact_shadow.position = Vector2(0.0, 2.0)
+	_contact_shadow.scale = Vector2(0.72, 0.58)
+	add_child(_contact_shadow)
+
 	_dust_particles = CPUParticles2D.new()
 	_dust_particles.emitting = false
 	_dust_particles.one_shot = true
@@ -344,11 +396,12 @@ func _physics_process(delta: float) -> void:
 	# State-based variable jump height & apex hang-time
 	if not is_on_floor():
 		var g: float = BASE_GRAVITY
+		_jump_elapsed += delta
 		if velocity.y < 0.0:
-			var jump_held: bool = Input.is_action_pressed("jump")
-			if absf(velocity.y) < APEX_SPEED_THRESHOLD and jump_held:
+			var jump_held: bool = Input.is_action_pressed("jump") or touch_jump_held
+			if absf(velocity.y) < APEX_SPEED_THRESHOLD:
 				g *= APEX_GRAVITY_MULT
-			elif _is_jumping and not jump_held:
+			elif _is_jumping and not jump_held and _jump_elapsed > 0.07:
 				g *= RELEASE_GRAVITY_MULT
 		else:
 			if absf(velocity.y) < APEX_SPEED_THRESHOLD:
@@ -365,30 +418,75 @@ func _physics_process(delta: float) -> void:
 		_coyote_left = -1.0
 		_jump_buffer_left = -1.0
 		_is_jumping = true
+		_jump_elapsed = 0.0
 		_squash_spring.yd -= 3.2  # vertical takeoff stretch
 		_dust_particles.restart()
 		AudioManager.play_sfx("jump_cloth", -11.0, 1.0)
 		jump_started.emit()
 
+	# Surface-tinted dust + turnaround skid puff
+	_tint_dust_for_surface()
+	if is_on_floor() and turning and absf(velocity.x) > 130.0:
+		_dust_particles.restart()
+
 	var pre_vx: float = velocity.x
 	var pre_vy: float = velocity.y
 	move_and_slide()
 
+	# Gentle upward corner correction when barely clipping an overhang edge
+	if is_on_ceiling() and pre_vy < -80.0:
+		for nudge in [-10.0, 10.0]:
+			if not test_move(global_transform.translated(Vector2(nudge, 0.0)), Vector2(0.0, -8.0)):
+				global_position.x += nudge
+				velocity.y = pre_vy * 0.88
+				break
+
 	var accel_x: float = (velocity.x - _prev_vx) / maxf(delta, 0.001)
 	_prev_vx = velocity.x
 
-	# Landing impact squash / knee absorb
+	# Landing impact squash / knee absorb + surface-aware SFX + haptic
 	if not _was_on_floor and is_on_floor():
 		var impact: float = clampf(pre_vy / 720.0, 0.25, 1.0)
 		_squash_spring.yd += 4.6 * impact
 		_hip_y_spring.yd += 220.0 * impact
 		_dust_particles.restart()
-		AudioManager.play_sfx("land_stone", -8.0, randf_range(0.92, 1.06))
+		AudioManager.play_land_sfx(impact)
+		SettingsManager.trigger_haptic(int(lerpf(10.0, 26.0, impact)))
+		landed_impact.emit(impact)
 	_was_on_floor = is_on_floor()
+
+	# Update grounded contact shadow ellipse based on height above terrain
+	if _contact_shadow:
+		var g_info := _sample_ground_y(0.0)
+		if g_info.hit:
+			var h_above := maxf(0.0, float(g_info.y))
+			var s_fade := clampf(1.0 - h_above / 210.0, 0.0, 1.0)
+			_contact_shadow.visible = s_fade > 0.05
+			_contact_shadow.position = Vector2(0.0, float(g_info.y) + 2.0)
+			_contact_shadow.scale = Vector2(lerpf(0.32, 0.78, s_fade), lerpf(0.28, 0.56, s_fade))
+			_contact_shadow.modulate.a = s_fade * 0.72
+		else:
+			_contact_shadow.visible = false
 
 	_update_procedural_ik(delta, accel_x, pre_vx)
 	_update_verlet_shawl(delta)
 	_queue_limb_redraw()
+
+
+func _tint_dust_for_surface() -> void:
+	if not _dust_particles:
+		return
+	match AudioManager.current_surface:
+		"ice":
+			_dust_particles.color = Color(0.84, 0.92, 0.98, 0.42)
+		"mud":
+			_dust_particles.color = Color(0.46, 0.24, 0.20, 0.44)
+		"water":
+			_dust_particles.color = Color(0.68, 0.88, 0.92, 0.48)
+		"cloud":
+			_dust_particles.color = Color(0.98, 0.92, 0.78, 0.44)
+		_:
+			_dust_particles.color = Color(0.88, 0.70, 0.50, 0.34)
 
 
 func _sample_ground_y(local_x: float) -> Dictionary:
@@ -419,10 +517,11 @@ func _update_procedural_ik(delta: float, accel_x: float, _pre_vx: float) -> void
 	var cadence: float = 0.58 if is_pushing else 1.0
 	if is_on_floor() and speed > 10.0 and kneel_w < 0.3:
 		_stride_phase += delta * (speed_ratio * 6.4 + 0.8) * cadence
-		var step_half: int = int(floor(_stride_phase / PI))
+		var step_half: int = int(floor((_stride_phase - PI * 0.5) / PI))
 		if step_half != _last_step_half:
 			_last_step_half = step_half
 			AudioManager.play_footstep()
+			footstep_planted.emit(global_position, AudioManager.current_surface)
 	elif is_on_floor():
 		# Gracefully settle stride phase toward neutral stance
 		_stride_phase = lerp_angle(_stride_phase, 0.0, 1.0 - exp(-5.0 * delta))
@@ -550,6 +649,47 @@ func _update_procedural_ik(delta: float, accel_x: float, _pre_vx: float) -> void
 	# Human elbows bend BACKWARD (+facing in Godot +Y down coords)
 	_ik_arm_f = RigMath.solve_two_bone_ik(_sh_pos_f, hand_f, UPPER_ARM_LEN, FOREARM_LEN, facing)
 	_ik_arm_b = RigMath.solve_two_bone_ik(_sh_pos_b, hand_b, UPPER_ARM_LEN, FOREARM_LEN, facing)
+	_update_dhoti_hem(speed_ratio, kneel_w)
+
+
+func set_biome_atmosphere(rim_col: Color, haze_col: Color, haze_amt: float = 0.12) -> void:
+	_biome_rim_col = rim_col
+	_biome_body_col = BODY_COLOR.lerp(haze_col, clampf(haze_amt, 0.0, 0.35))
+	_biome_back_col = BODY_BACK_COLOR.lerp(haze_col, clampf(haze_amt * 1.1, 0.0, 0.38))
+	if _dhoti_hem_poly:
+		_dhoti_hem_poly.color = _biome_body_col
+	if _char_atmo_mat:
+		_char_atmo_mat.set_shader_parameter("rim_color", rim_col)
+		_char_atmo_mat.set_shader_parameter("haze_color", haze_col)
+		_char_atmo_mat.set_shader_parameter("haze_amount", clampf(haze_amt, 0.0, 0.38))
+
+
+func set_cold_breath(enabled: bool) -> void:
+	if _breath_particles:
+		_breath_particles.emitting = enabled
+
+
+func _update_dhoti_hem(speed_ratio: float, kneel_w: float) -> void:
+	if not _dhoti_hem_poly:
+		return
+	var wind_billow := (-12.0 * _wind_strength - velocity.x * 0.055)
+	var stride_sway := sin(_stride_phase) * 9.5 * speed_ratio * facing
+	var flutter := sin(_time * 4.8) * (2.6 + 3.4 * _wind_strength)
+	var air_flare := 8.0 if not is_on_floor() else 0.0
+	var hem_drop := lerpf(38.0, 22.0, kneel_w)
+	var h := _hip_pos
+	_dhoti_hem_poly.polygon = PackedVector2Array([
+		h + Vector2(-12.0, 6.0),
+		h + Vector2(12.0, 6.0),
+		h + Vector2(15.0 + stride_sway * 0.45 + air_flare * facing, hem_drop * 0.58),
+		h + Vector2(14.0 + stride_sway + wind_billow * 0.35 + flutter * 0.4, hem_drop + air_flare * 0.35),
+		h + Vector2(2.0 + wind_billow * 0.55 + flutter * 0.6, hem_drop + 3.0),
+		h + Vector2(-14.0 - stride_sway * 0.4 + wind_billow * 0.95 + flutter, hem_drop - 1.0 + air_flare * 0.25),
+		h + Vector2(-16.0 + wind_billow * 0.45, hem_drop * 0.55),
+	])
+	if _breath_particles:
+		_breath_particles.position = Vector2(facing * 14.0, -24.0)
+		_breath_particles.direction = Vector2(facing * 0.85 - _wind_strength * 0.45, -0.38)
 
 
 func _queue_limb_redraw() -> void:
@@ -601,7 +741,7 @@ class _LimbLayer extends Node2D:
 	func _draw() -> void:
 		if not owner_rig or owner_rig._ik_leg_f.is_empty():
 			return
-		var col: Color = BODY_BACK_COLOR if draw_back else BODY_COLOR
+		var col: Color = owner_rig._biome_back_col if draw_back else owner_rig._biome_body_col
 		var leg_ik: Dictionary = owner_rig._ik_leg_b if draw_back else owner_rig._ik_leg_f
 		var arm_ik: Dictionary = owner_rig._ik_arm_b if draw_back else owner_rig._ik_arm_f
 		var hip_off: float = -owner_rig.facing * 4.0 if draw_back else owner_rig.facing * 4.0
@@ -630,5 +770,5 @@ class _LimbLayer extends Node2D:
 
 		# Subtle warm twilight rim accent on front limbs only
 		if not draw_back:
-			draw_line(sh + Vector2(owner_rig.facing * 4.5, 0), arm_ik.mid + Vector2(owner_rig.facing * 3.8, 0), RIM_COLOR, 1.5, true)
-			draw_line(hip + Vector2(owner_rig.facing * 6.0, 0), leg_ik.mid + Vector2(owner_rig.facing * 4.5, 0), RIM_COLOR, 1.5, true)
+			draw_line(sh + Vector2(owner_rig.facing * 4.5, 0), arm_ik.mid + Vector2(owner_rig.facing * 3.8, 0), owner_rig._biome_rim_col, 1.5, true)
+			draw_line(hip + Vector2(owner_rig.facing * 6.0, 0), leg_ik.mid + Vector2(owner_rig.facing * 4.5, 0), owner_rig._biome_rim_col, 1.5, true)
